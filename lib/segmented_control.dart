@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/button.dart';
 import 'package:prism_ui/card_surface.dart';
@@ -64,7 +66,28 @@ class SegmentedControl<T> extends StatelessWidget {
               2 * _labelInsetOf(size),
       ];
     }
-    Widget segment(T option, String label) => PressSurface(
+    final shares = widths ?? List.filled(count, 1);
+    final whole = shares.fold(0, (sum, share) => sum + share);
+    final starts = <double>[];
+    var offset = 0;
+    for (final share in shares) {
+      starts.add(whole > 0 ? offset / whole : 0);
+      offset += share;
+    }
+
+    double overlapOf(Rect? span, int segmentIndex) {
+      if (span == null || whole == 0 || shares[segmentIndex] == 0) {
+        return 0;
+      }
+      final segLeft = starts[segmentIndex];
+      final segWidth = shares[segmentIndex] / whole;
+      final segRight = segLeft + segWidth;
+      final overlap =
+          math.min(span.right, segRight) - math.max(span.left, segLeft);
+      return (overlap / segWidth).clamp(0.0, 1.0);
+    }
+
+    Widget segment(T option, String label, double overlap) => PressSurface(
       fill: const Color(0x00000000),
       shape: AppShape.full,
       look: option == value ? PressLook.none : PressLook.ink,
@@ -74,12 +97,13 @@ class SegmentedControl<T> extends StatelessWidget {
       // A null onPressed would unfocus the selected segment.
       onPressed: option == value ? () {} : () => onChanged(option),
       child: Center(
-        child: AnimatedDefaultTextStyle(
-          duration: context.motionDuration(_slideDuration),
+        child: DefaultTextStyle(
           style: styleOf(emphasized: option == value).copyWith(
-            color: option == value
-                ? colorScheme.onPrimary
-                : colorScheme.onSurfaceVariant,
+            color: Color.lerp(
+              colorScheme.onSurfaceVariant,
+              colorScheme.onPrimary,
+              overlap,
+            ),
           ),
           child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
         ),
@@ -91,8 +115,32 @@ class SegmentedControl<T> extends StatelessWidget {
         shape: AppShape.full,
       ),
     );
-    final shares = widths ?? List.filled(count, 1);
-    final whole = shares.fold(0, (sum, share) => sum + share);
+    Widget buildContent(Rect? span, Widget? thumbChild) => Stack(
+      children: [
+        if (span != null && thumbChild != null)
+          Align(
+            alignment: AlignmentDirectional(
+              span.width < 1 ? 2 * span.left / (1 - span.width) - 1 : 0,
+              0,
+            ),
+            child: FractionallySizedBox(
+              widthFactor: span.width,
+              heightFactor: 1,
+              child: thumbChild,
+            ),
+          ),
+        Row(
+          children: [
+            for (final (i, (option, label)) in segments.indexed)
+              Expanded(
+                flex: shares[i],
+                child: segment(option, label, overlapOf(span, i)),
+              ),
+          ],
+        ),
+      ],
+    );
+
     return Container(
       width: widths == null ? null : whole + 2 * inset,
       height: size?.button ?? viewSwitcherHeight,
@@ -101,42 +149,17 @@ class SegmentedControl<T> extends StatelessWidget {
         color: context.raisedSurfaceLevel.colorOf(colorScheme),
         shape: AppShape.full,
       ),
-      child: Stack(
-        children: [
-          if (index >= 0)
-            TweenAnimationBuilder<Rect?>(
+      child: index >= 0
+          ? TweenAnimationBuilder<Rect?>(
               tween: RectTween(
-                end: Rect.fromLTWH(
-                  shares.take(index).fold(0, (sum, share) => sum + share) /
-                      whole,
-                  0,
-                  shares[index] / whole,
-                  1,
-                ),
+                end: Rect.fromLTWH(starts[index], 0, shares[index] / whole, 1),
               ),
               duration: context.motionDuration(_slideDuration),
               curve: _slideCurve,
-              builder: (context, span, child) => Align(
-                alignment: AlignmentDirectional(
-                  span!.width < 1 ? 2 * span.left / (1 - span.width) - 1 : 0,
-                  0,
-                ),
-                child: FractionallySizedBox(
-                  widthFactor: span.width,
-                  heightFactor: 1,
-                  child: child,
-                ),
-              ),
+              builder: (context, span, child) => buildContent(span, child),
               child: thumb,
-            ),
-          Row(
-            children: [
-              for (final (index, (option, label)) in segments.indexed)
-                Expanded(flex: shares[index], child: segment(option, label)),
-            ],
-          ),
-        ],
-      ),
+            )
+          : buildContent(null, null),
     );
   }
 }

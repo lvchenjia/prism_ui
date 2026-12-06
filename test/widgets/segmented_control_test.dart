@@ -228,4 +228,38 @@ void main() {
       expect(tester.getSize(presses.at(index)).width, 75);
     }
   });
+
+  testWidgets('label color and weight settle as soon as the thumb leaves a '
+      'segment', (tester) async {
+    Widget build(int value) => TestApp(
+      child: Center(
+        child: SizedBox(
+          width: 400,
+          child: SegmentedControl<int>(
+            segments: const [
+              (0, 'Auto'),
+              (1, 'Rule'),
+              (2, 'Global'),
+              (3, 'Direct'),
+            ],
+            value: value,
+            onChanged: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(build(0));
+    await tester.pumpWidget(build(3));
+    // Curves.easeOutCubic at t = 100/250 = 0.4 evaluates to 1 - 0.6^3 = 0.784,
+    // so from 0 -> 0.75 the thumb's left edge has moved well past segment 0
+    // (0.25) while the 250ms animation is still running.
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final control = find.byType(SegmentedControl<int>);
+    final colorScheme = tester.element(control).colorScheme;
+    final style = DefaultTextStyle.of(tester.element(find.text('Auto'))).style;
+    expect(style.color, colorScheme.onSurfaceVariant);
+    expect(style.fontWeight, AppTextStyle.subheadline.weight);
+  });
 }
